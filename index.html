@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTML-in-Canvas: no off-main-thread CSS animations</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 24px; max-width: 720px; }
+  canvas, .track { display: block; width: 300px; height: 50px; border: 1px solid #999; margin: 4px 0 20px; }
+  .dot { width: 40px; height: 40px; margin: 5px; border-radius: 50%; background: tomato; }
+  .slide { animation: slide 1s ease-in-out infinite alternate; }
+  @keyframes slide { to { transform: translateX(250px); } }
+  h3 { margin: 0; font-size: 15px; }
+  #status { font-weight: 600; }
+</style>
+
+<h1>HTML-in-Canvas and off-main-thread animations</h1>
+<p>
+  CSS <code>transform</code> animations normally run on the compositor thread, so they keep
+  moving while the main thread is busy. Inside <code>&lt;canvas content="drawable"&gt;</code>,
+  they don't: every frame of the HTML is painted on the main thread, even when an
+  <code>OffscreenCanvas</code> in a worker does the drawing. Only animation done by the worker
+  itself keeps running.
+</p>
+<p>
+  <button id="block">Block the main thread for 3 seconds</button>
+  <span id="status"></span>
+</p>
+
+<h3>Reference: plain DOM, CSS animation (runs on the compositor)</h3>
+<div class="track"><div class="dot slide"></div></div>
+
+<h3>1. CSS animation, drawn on the main thread</h3>
+<canvas id="c1" width="300" height="50" content="drawable">
+  <div id="e1" drawable style="width:300px;height:50px"><div class="dot slide"></div></div>
+</canvas>
+
+<h3>2. No CSS animation, the worker animates an OffscreenCanvas</h3>
+<canvas id="c2" width="300" height="50" content="drawable">
+  <div id="e2" drawable style="width:50px;height:50px"><div class="dot"></div></div>
+</canvas>
+
+<h3>3. CSS animation, drawn by a worker on an OffscreenCanvas</h3>
+<canvas id="c3" width="300" height="50" content="drawable">
+  <div id="e3" drawable style="width:300px;height:50px"><div class="dot slide"></div></div>
+</canvas>
+
+<script>
+  // 1. Main thread: redraw the element on every paint.
+  const c1 = document.getElementById("c1");
+  const ctx1 = c1.getContext("2d");
+  c1.addEventListener("paint", () => {
+    ctx1.reset();
+    ctx1.drawElementImage(document.getElementById("e1"), 0, 0);
+  });
+
+  // 2 and 3. Hand each canvas to a worker; send it snapshots of the element.
+  function toWorker(canvasId, elementId, mode) {
+    const canvas = document.getElementById(canvasId);
+    const element = document.getElementById(elementId);
+    const worker = new Worker("worker.js");
+    const offscreen = canvas.transferControlToOffscreen();
+    worker.postMessage({ canvas: offscreen, mode }, [offscreen]);
+    canvas.addEventListener("paint", () => {
+      const image = canvas.captureElementImage(element);
+      worker.postMessage({ image }, [image]);
+    });
+  }
+  toWorker("c2", "e2", "worker-animates"); // one snapshot is enough; the worker moves it
+  toWorker("c3", "e3", "draw-snapshots");  // new snapshot for every CSS animation frame
+
+  // Busy loop that blocks the main thread.
+  const status = document.getElementById("status");
+  document.getElementById("block").onclick = () => {
+    status.textContent = "Main thread blocked…";
+    setTimeout(() => {
+      const end = performance.now() + 3000;
+      while (performance.now() < end) {}
+      status.textContent = "";
+    }, 50);
+  };
+</script>
+</html>

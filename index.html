@@ -10,6 +10,7 @@
   .slide { animation: slide 1s ease-in-out infinite alternate; }
   @keyframes slide { to { transform: translateX(250px); } }
   h3 { margin: 0; font-size: 15px; }
+  .desc { margin: 2px 0 0; color: #444; font-size: 14px; }
   #status { font-weight: 600; }
 </style>
 
@@ -27,19 +28,45 @@
 </p>
 
 <h3>Reference: plain DOM, CSS animation (runs on the compositor)</h3>
+<p class="desc">
+  A normal element with a CSS <code>transform</code> animation. The browser runs it on the
+  compositor thread, so it keeps moving while the main thread is blocked. This is what
+  off-main-thread animation looks like.
+</p>
 <div class="track"><div class="dot slide"></div></div>
 
 <h3>1. CSS animation, drawn on the main thread</h3>
+<p class="desc">
+  The dot is animated with the same CSS animation, but it's inside
+  <code>&lt;canvas content="drawable"&gt;</code>. Content in a canvas subtree isn't composited,
+  so each animation frame is painted on the main thread, which fires <code>paint</code>, and the
+  main thread redraws it with <code>drawElementImage()</code>. Blocking the main thread
+  stops both steps, so it freezes.
+</p>
 <canvas id="c1" width="300" height="50" content="drawable">
   <div id="e1" drawable style="width:300px;height:50px"><div class="dot slide"></div></div>
 </canvas>
 
 <h3>2. No CSS animation, the worker animates an OffscreenCanvas</h3>
+<p class="desc">
+  The dot has no CSS animation. The main thread sends one <code>ElementImage</code> snapshot to a
+  worker, and the animation happens inside the <code>OffscreenCanvas</code>: the worker redraws the
+  same <code>ElementImage</code> at a new position in its own <code>requestAnimationFrame</code>
+  loop. Nothing here needs the main thread, so it keeps moving.
+</p>
 <canvas id="c2" width="300" height="50" content="drawable">
   <div id="e2" drawable style="width:50px;height:50px"><div class="dot"></div></div>
 </canvas>
 
 <h3>3. CSS animation, drawn by a worker on an OffscreenCanvas</h3>
+<p class="desc">
+  The dot is animated with CSS, and a worker draws it on an <code>OffscreenCanvas</code>. But the
+  worker can only draw snapshots: each frame of the CSS animation is painted on the main thread,
+  and a new <code>ElementImage</code> can only be captured there, in the <code>paint</code> event
+  with <code>captureElementImage()</code>. While the main thread is blocked, no new snapshots
+  arrive, so the worker keeps drawing the last one and the dot freezes. If CSS animations could run
+  off the main thread here, this dot would keep moving like the reference.
+</p>
 <canvas id="c3" width="300" height="50" content="drawable">
   <div id="e3" drawable style="width:300px;height:50px"><div class="dot slide"></div></div>
 </canvas>
